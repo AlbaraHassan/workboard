@@ -87,9 +87,18 @@ The vault is built on [think-smarterer](https://github.com/haikomatt/think-smart
 
 Press **Today** and your commits, reviews and closed loops become one line, ready to paste.
 
-### Optional parts
+### Connects to the tools you use
 
-Off until you configure them: **Slack** replies you owe, **Trello** cards matched to pull requests, **test checks** that show only new failures, and **meetings**. [See them all](docs/features.md).
+| Tool | What it adds |
+| --- | --- |
+| **GitHub** | Your pull requests, reviews and CI. The only one you need. |
+| **Slack** | Replies you owe, and drafts you send yourself. |
+| **Wispr Flow**, or another meeting notes app | Tasks and promises from your meetings. |
+| **Trello** | Your cards, matched to pull requests. |
+| **Obsidian** | The vault, with [think-smarterer](https://github.com/haikomatt/think-smarterer). |
+| **Hugging Face** | The model behind Voice. |
+
+[How to set up each one](docs/integrations.md). There are also **test checks** that show only new failures. [All the parts](docs/features.md).
 
 <p align="center"><img src="assets/divider.svg" alt="" width="100%"></p>
 
@@ -113,7 +122,7 @@ It works with no settings. To choose the parts, or watch more than one repositor
 | `watchBases` | Also show everyone's pull requests into these branches, such as a release branch. |
 | `autoOpen` | `false` keeps the pane closed until you type `/workboard`. |
 
-[Every setting](docs/configuration.md) · [Examples](examples)
+[Every setting](docs/configuration.md) · [Integrations](docs/integrations.md) · [Examples](examples)
 
 <p align="center"><img src="assets/divider.svg" alt="" width="100%"></p>
 

@@ -1,6 +1,6 @@
 # Parts
 
-With no settings file you get the first four. Name the parts you want in `features`; a part that needs a setting stays hidden until it has one.
+With no settings file you get the first four. Name the parts you want in `features`; a part that needs a setting stays hidden until it has one. [How to connect each tool](integrations.md).
 
 | Part | Needs | What you get |
 | --- | --- | --- |
@@ -41,4 +41,4 @@ Voice is off unless you add it. Think before turning it on at work: it makes a l
 
 ## Vault
 
-Searches, reads and writes an Obsidian vault through [think-smarterer](https://github.com/haikomatt/think-smarterer) (MIT, tested at commit `4dae5c6`), which you clone yourself. It writes only when you ask. Notes of projects listed in `vaultPrivate` are hidden from every other project.
+Searches, reads and writes an Obsidian vault through [think-smarterer](https://github.com/haikomatt/think-smarterer) by Matt Dawson (MIT, tested at commit `4dae5c6`), which you clone yourself. It writes only when you ask. Notes of projects listed in `vaultPrivate` are hidden from every other project.

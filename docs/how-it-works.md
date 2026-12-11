@@ -32,5 +32,6 @@ Workboard has no server, no analytics and no account. Its data stays in the plug
 | GitHub, through `gh` | Reads pull requests. Changes something only when you press a button that says so | On refresh |
 | The model | The brief of a button you press; today's facts for the timesheet line | When you press it |
 | Slack, through your connector | Reads new messages; saves drafts. Never sends | Only with `slack` on |
+| Meeting notes, through your connector | Reads the last two working days. Changes nothing | When you press Pull from my meetings |
 | Trello, through the built-in browser | Reads your cards; attaches a pull request you confirm | Only with `trello` on |
 | Hugging Face | Downloads one model | Once, when you set up Voice |
