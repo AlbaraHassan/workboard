@@ -67,13 +67,29 @@ A loop is anything left open: a message drafted but not sent, an answer you are 
 
 Before a commit, push, merge, or anything posted on GitHub or Slack, it asks you, unless your last message already said to. It refuses to print a `.env` file or run an Azure command that changes something. Every rule is a switch in the pane. [All the rules](docs/guard.md).
 
+### Voice: drafts that sound like you
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/voice-dark.png"><img src="assets/voice-light.png" alt="The Voice tab. One person is picked, with three past messages closest to what you want to say, and the rules a draft must pass." width="560"></picture></p>
+
+Voice keeps a copy of your own Slack messages on your machine. When a message is drafted for you, it finds the ones closest to what you want to say and hands them over as examples, so the draft reads like you wrote it to that person. Matching runs locally, with a small model downloaded once from Hugging Face.
+
+A draft check sends back anything that does not sound like you: too long, a greeting you never use, bold text, stock phrases. You can forget one message or a whole person. Off until you turn on Slack and add `voice` to `features`. [More](docs/features.md#voice).
+
+### Vault: notes that outlive the session
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/vault-dark.png"><img src="assets/vault-light.png" alt="The Vault tab. A search box, two hypotheses with their test results, and an open handoff note that says where to start and what comes next." width="560"></picture></p>
+
+Search and read your Obsidian vault from the pane. **Write handoff** saves where you stopped and what comes next, so a fresh session can pick it up. Decisions, progress and hypotheses you are testing live there too, shared by all your projects. If a note changed in Obsidian in the meantime, it is not overwritten.
+
+The vault is built on [think-smarterer](https://github.com/haikomatt/think-smarterer) by [Matt Dawson](https://github.com/haikomatt) (MIT): its note system, and the scripts that write to your vault and check its health. You clone it yourself. Off until you set `vaultPath` and `vaultTools` and add `vault` to `features`. [More](docs/features.md#vault).
+
 ### And one line for your timesheet
 
 Press **Today** and your commits, reviews and closed loops become one line, ready to paste.
 
 ### Optional parts
 
-Off until you configure them: **Slack** replies you owe, **Trello** cards matched to pull requests, **test checks** that show only new failures, **meetings**, **Voice** (drafts that sound like you), and an **Obsidian vault**. [See them all](docs/features.md).
+Off until you configure them: **Slack** replies you owe, **Trello** cards matched to pull requests, **test checks** that show only new failures, and **meetings**. [See them all](docs/features.md).
 
 <p align="center"><img src="assets/divider.svg" alt="" width="100%"></p>
 
@@ -116,7 +132,7 @@ It works with no settings. To choose the parts, or watch more than one repositor
 - macOS. Linux should work but is not tested; Windows is not tested.
 - Claude Code 2.1.331 or newer. Tested on 2.1.331 and 2.1.335.
 - GitHub CLI, signed in.
-- Python 3.9 or newer, only for checks, Voice and the vault.
+- Python 3.9 or newer, only for checks, Voice and the vault. Voice also needs the `numpy`, `onnxruntime`, `tokenizers` and `huggingface_hub` packages.
 
 Something not working? [Troubleshooting](docs/troubleshooting.md).
 
