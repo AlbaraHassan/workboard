@@ -1,0 +1,13 @@
+{
+  "name": "workboard",
+  "description": "Workboard: see whose move it is",
+  "owner": {
+    "name": "Albara Hassan"
+  },
+  "plugins": [
+    {
+      "name": "workboard",
+      "source": "./"
+    }
+  ]
+}

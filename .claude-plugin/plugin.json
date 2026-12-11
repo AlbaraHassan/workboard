@@ -1,0 +1,20 @@
+{
+  "name": "workboard",
+  "version": "0.1.0",
+  "description": "See whose move it is: pull requests, loose ends and unpushed work in one pane, with a guard that asks before a commit, push or post",
+  "author": {
+    "name": "Albara Hassan",
+    "url": "https://github.com/AlbaraHassan"
+  },
+  "homepage": "https://github.com/AlbaraHassan/workboard",
+  "repository": "https://github.com/AlbaraHassan/workboard",
+  "license": "MIT",
+  "keywords": [
+    "dashboard",
+    "pull-requests",
+    "developer-tools",
+    "productivity",
+    "github"
+  ],
+  "types": "./types/index.d.ts"
+}

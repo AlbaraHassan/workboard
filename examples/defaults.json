@@ -1,0 +1,6 @@
+{
+  "addFeatures": ["vault"],
+  "vaultPath": "~/Documents/Vault",
+  "vaultTools": "~/.claude/workboard/think-smarterer",
+  "vaultPrivate": ["client-project"]
+}

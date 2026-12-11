@@ -1,0 +1,50 @@
+{
+  "features": [
+    "prs",
+    "loops",
+    "day",
+    "guard",
+    "slack",
+    "meetings",
+    "checks",
+    "merge",
+    "trello"
+  ],
+  "autoOpen": true,
+  "linked": {
+    "shipyard": [
+      "shipyard-web"
+    ]
+  },
+  "checkouts": {
+    "shipyard-web": "/Users/you/code/shipyard-web"
+  },
+  "watchBases": [
+    "release"
+  ],
+  "project": "shipyard",
+  "strict": false,
+  "style": [
+    "Short and plain, no greetings.",
+    "Lowercase in direct messages."
+  ],
+  "context": [
+    "main deploys to staging. release deploys to production."
+  ],
+  "slackUserId": "U0EXAMPLE01",
+  "meetings": {
+    "about": "Shipyard",
+    "signs": [
+      "Shipyard"
+    ],
+    "people": [
+      "Priya",
+      "Tomas"
+    ],
+    "notThese": [
+      "Harbor"
+    ]
+  },
+  "trelloBoard": "https://trello.com/b/AbCd1234/shipyard",
+  "checkPython": "api/.venv/bin/python"
+}
