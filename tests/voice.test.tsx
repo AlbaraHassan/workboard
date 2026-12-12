@@ -183,7 +183,13 @@ test('the examples read as my messages, with what they answered and my correctio
 
 type VoiceCall = { command: string; argv: readonly string[]; stdin: string }
 
-function engine(on: On, settings: Record<string, unknown>, kept: Record<string, unknown> = {}, backfill = () => pageOf(DM_PAGE)) {
+function engine(
+  on: On,
+  settings: Record<string, unknown>,
+  kept: Record<string, unknown> = {},
+  backfill = () => pageOf(DM_PAGE),
+  servers: string[] = [SERVER],
+) {
   mock.env(on, { HOME: '/home/me' })
   on('fs.read', (_, e, next) =>
     /\/workboard\/defaults\.json$/.test(e.path)
@@ -281,7 +287,9 @@ function engine(on: On, settings: Record<string, unknown>, kept: Record<string, 
   })
   on('agent.register', (_, e) => ({ value: { agent: `workboard:${e.name}` } }))
   const calls: { tool: string; args: Record<string, unknown> }[] = []
-  on('tool.list', () => ({ value: [{ name: SEARCH_TOOL, description: 'search', mcp: true }] as never }))
+  on('tool.list', () => ({
+    value: servers.map(server => ({ name: `mcp__${server}__slack_search_public_and_private`, description: 'search', mcp: true })) as never,
+  }))
   on('mcp.call', (_, e) => {
     calls.push({ tool: e.tool, args: e.args })
     const text =
@@ -420,6 +428,21 @@ test('a backfill page that is not a results page stops the job and keeps the res
   await clock.advance(25_000)
   expect(await ui.find({ type: 'Text', text: /✗ Backfill: Stopped after 0 pages: ratelimited, try later\. Press Resume backfill/ })).toBeDefined()
   expect(meta.backfill_done).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a backfill with several Slack servers and none named stops with the problem and reads nothing', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const { calls } = engine(on, VOICE_ON, {}, () => pageOf(DM_PAGE), ['acme', 'kite'])
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'tab-voice' })
+  await ui.press({ key: 'voice-backfill' })
+  await clock.advance(10)
+  expect(await ui.find({ type: 'Text', text: /✗ Backfill: Several Slack connectors are loaded \(acme, kite\)/ })).toBeDefined()
+  expect(calls.some(one => one.tool === 'slack_search_public_and_private')).toBe(false)
   await ui.unmount()
 })
 

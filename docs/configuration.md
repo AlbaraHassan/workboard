@@ -43,6 +43,7 @@ Start from [minimal](../examples/minimal.json), [full](../examples/full.json) or
 | Field | Default | What it does |
 | --- | --- | --- |
 | `slackUserId` | none | Your Slack member ID. Turns on Slack |
+| `slackServer` | none | Which Slack connector this project reads, by name. Needed only when [more than one](integrations.md#more-than-one-slack-workspace) is connected |
 | `meetings` | none | `about`, `signs`, `people`, `notThese`: which meetings count |
 | `trelloBoard` | none | Your board's URL. Turns on Trello |
 | `checkPython` | none | Python that runs your tests, from the repo root. Turns on checks |

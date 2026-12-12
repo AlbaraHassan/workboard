@@ -1,6 +1,7 @@
-import { homeCheckout } from './config'
+import { cfg, homeCheckout } from './config'
 import { styleText } from './style'
 import type { Item } from './map'
+import { slackTool } from './slack'
 import { BLOCK } from './smart'
 
 export type Action = {
@@ -254,8 +255,13 @@ function postRules(event: ReviewEvent): string {
   return `Post the drafted text exactly as written: do not reword, add to or sign it, and never mention AI, an assistant or a tool. If a draft still holds a placeholder such as <your answer> or TODO, post nothing at all and say which. Post nothing else, and post each comment once. ${approve} Your final message is shown to me as the result: say what was posted with links, and anything you could not post and why, as short markdown.`
 }
 
-function tellAuthor(item: Item, what: string): string {
-  return `Then, only if it went through, write one Slack draft for me to send ${item.pr.author} so they know: ${what}. Read Slack only (Slack connector tools through ToolSearch, "slack"): find ${item.pr.author}'s Slack name from their GitHub login or email, and the Slack message where they asked me to review or re-review #${item.pr.number}, if there is one. Save the draft with who as their Slack name, a short title, the text in my style below (short, e.g. "approved ${item.pr.number}" or "left another review on ${item.pr.number}, mainly ..."), and link as that Slack message's permalink, or empty to DM them. If I already told them on Slack after it went through, save nothing. Never send anything on Slack.\n\n${styleText()}\n\n${BLOCK}`
+function tellAuthor(item: Item, what: string, server = cfg.slackServer): string {
+  const p = server ? slackTool(server, 'slack_') : ''
+  const read = p
+    ? `Read Slack only, with the tools whose names start with ${p} and no other Slack tools (load them through ToolSearch, "select:${p}search_users,${p}search_public_and_private,${p}read_thread"); if they are not there, save nothing and say so`
+    : 'Read Slack only (Slack connector tools through ToolSearch, "slack")'
+
+  return `Then, only if it went through, write one Slack draft for me to send ${item.pr.author} so they know: ${what}. ${read}: find ${item.pr.author}'s Slack name from their GitHub login or email, and the Slack message where they asked me to review or re-review #${item.pr.number}, if there is one. Save the draft with who as their Slack name, a short title, the text in my style below (short, e.g. "approved ${item.pr.number}" or "left another review on ${item.pr.number}, mainly ..."), and link as that Slack message's permalink, or empty to DM them. If I already told them on Slack after it went through, save nothing. Never send anything on Slack.\n\n${styleText()}\n\n${BLOCK}`
 }
 
 export function approvePrompt(item: Item): string {

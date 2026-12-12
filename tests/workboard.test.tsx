@@ -1,4 +1,4 @@
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, mock, test, type Mounted } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import { claudeDir, defaultsPath, expandHome, setHome } from '../hooks/config'
@@ -1021,6 +1021,7 @@ test('the Now tab ranks what needs you, jumps to it, and files a dictated note',
 test('sending a draft asks first, and checking replies names the open waits', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   const { sent, spawned } = engine(on, scoped({ loops: [DRAFT, WAITING] }))
+  slack(on)
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await clock.advance(200)
@@ -1470,6 +1471,7 @@ test('without a settings file the parts that need settings stay off', async ($, 
 test('Slack can be pulled by hand with no loops open, from Loops and from Now', async ($, on) => {
   mock.clock(on, { now: NOW })
   const { spawned } = engine(on, {}, FIXTURE, '/repo', { ...TEST_CONFIG, features: ['loops', 'slack'] })
+  slack(on)
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -1639,6 +1641,7 @@ test('a found card is suggested, can be skipped, and Attach puts the pull reques
 test('a hand-back report is the answer: an empty last turn waits for it, and its block is applied', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   const { store } = engine(on, scoped({ loops: [WAITING] }))
+  slack(on)
   on('agent.report', (_, e) => ({ text: e.text }))
   const done = { durationMs: 10, isAborted: false, turnId: 't1', reason: 'answer' } as const
   const report = { subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' }, status: 'completed' } as const
@@ -1686,17 +1689,19 @@ type SlackAnswers = {
   draft?: () => string
 }
 
-function slack(on: On, answers: SlackAnswers = {}) {
-  const calls: { tool: string; args: Record<string, unknown> }[] = []
+function slack(on: On, answers: SlackAnswers = {}, servers: string[] = [SLACK_SERVER]) {
+  const calls: { server: string; tool: string; args: Record<string, unknown> }[] = []
   const specs: { name: string; model?: string; effort?: string | number; tools?: readonly string[]; omitClaudeMd?: true; maxTurns?: number; prompt: string }[] = []
-  on('tool.list', () => ({ value: [{ name: SEARCH_TOOL, description: 'search', mcp: true }] as never }))
+  on('tool.list', () => ({
+    value: servers.map(server => ({ name: `mcp__${server}__slack_search_public_and_private`, description: 'search', mcp: true })) as never,
+  }))
   on('agent.register', (_, e) => {
     specs.push(e)
 
     return { value: { agent: `workboard:${e.name}` } }
   })
   on('mcp.call', (_, e) => {
-    calls.push({ tool: e.tool, args: e.args })
+    calls.push({ server: e.server, tool: e.tool, args: e.args })
     const text =
       e.tool === 'slack_search_public_and_private'
         ? (answers.search?.(e.args) ?? searchAnswer([]))
@@ -1975,4 +1980,81 @@ test('the pane stays closed at session start when autoOpen is false', async ($, 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await clock.advance(200)
   expect(opened).toEqual([])
+})
+
+const SEVERAL = /^Several Slack connectors are loaded \(acme, kite\)\. Set slackServer in this project's settings/
+
+/** Runs a sync by hand and confirms the Noah draft; what Slack was asked and what the pane said. */
+async function slackStops(ui: Mounted<'desktop', 'Pane'>) {
+  await ui.press({ key: 'tab-loops' })
+  await ui.press({ key: 'loops-replies' })
+  const replies = (await ui.find({ key: 'job-text-replies' }))?.props.text
+  await ui.press({ key: `loop-${DRAFT.id}` })
+  await ui.press({ key: `loop-send-${DRAFT.id}` })
+  await ui.press({ key: `loop-draft-yes-${DRAFT.id}` })
+  const draft = (await ui.find({ key: `job-text-loop-${DRAFT.id}` }))?.props.text
+
+  return { replies, draft }
+}
+
+test('with two Slack servers and none named, nothing is read or drafted and the pane says to set slackServer, once', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const synced = { at: NOW - 30 * 60_000, done: NOW - 30 * 60_000, seen: [] }
+  const { spawned, toasts, store } = engine(on, scoped({ loops: [DRAFT, WAITING], 'slack-sync': synced }))
+  const { calls } = slack(on, {}, ['acme', 'kite'])
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.advance(3 * 60_000)
+  expect(calls.length).toBe(0)
+  expect(spawned.length).toBe(0)
+  expect(toasts.filter(one => /Several Slack connectors/.test(one))).toHaveLength(1)
+  expect(toasts.find(one => /Several Slack connectors/.test(one))).toMatch(/^Workboard: Several Slack connectors are loaded \(acme, kite\)/)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const { replies, draft } = await slackStops(ui)
+  expect(replies).toMatch(SEVERAL)
+  expect(draft).toMatch(SEVERAL)
+  expect(calls.length).toBe(0)
+  expect(spawned.length).toBe(0)
+  expect(store['slack-sync@repo']).toEqual(synced)
+  await ui.unmount()
+})
+
+test('a misspelled slackServer stops Slack with its own message instead of reading another workspace', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const { spawned, toasts } = engine(on, scoped({ loops: [DRAFT, WAITING] }), FIXTURE, '/repo', { ...TEST_CONFIG, slackServer: 'kit' })
+  const { calls } = slack(on, {}, ['kite'])
+  const missing = /^slackServer is "kit", but no Slack connector with that name is loaded in this session \(loaded: kite\)/
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.advance(3 * 60_000)
+  expect(toasts.filter(one => /slackServer is "kit"/.test(one))).toHaveLength(1)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const { replies, draft } = await slackStops(ui)
+  expect(replies).toMatch(missing)
+  expect(draft).toMatch(missing)
+  expect(calls.length).toBe(0)
+  expect(spawned.length).toBe(0)
+  await ui.unmount()
+})
+
+test('a named second server is the one searched, drafted into and given to the sync agent', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const { spawned, toasts } = engine(on, scoped({ loops: [DRAFT, WAITING] }), FIXTURE, '/repo', { ...TEST_CONFIG, slackServer: 'kite' })
+  const { calls, specs } = slack(on, { users: () => '1. Noah Smith - U0NOAH - noah@acme.org\n' }, ['acme', 'kite'])
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.advance(200)
+  expect(specs[0]?.tools).toEqual(['mcp__kite__slack_search_public_and_private', 'mcp__kite__slack_read_thread', 'ToolSearch'])
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const { draft } = await slackStops(ui)
+  expect(draft).toMatch(/in your Slack drafts in your DM with Noah/)
+  expect(calls.length).toBeGreaterThan(0)
+  expect(calls.every(one => one.server === 'kite')).toBe(true)
+  expect(spawned).toHaveLength(1)
+  expect(spawned[0]?.prompt).not.toMatch(/mcp__acme__/)
+  expect(toasts.some(one => /Slack connector/.test(one))).toBe(false)
+  await ui.unmount()
 })

@@ -3,7 +3,7 @@ import type { BoardCheck, BoardDraft, BoardLinked, BoardLoop, BoardPr, BoardRun,
 import { cfg, has } from './config'
 import { addLoop, closeLoop, loopIdOf, openOf, toInput } from './loops'
 import type { Tree } from './map'
-import type { SlackHit } from './slack'
+import { slackTool, type SlackHit } from './slack'
 import { STYLE_TOOL, voiceAsk } from './voice'
 
 const HOUR = 3_600_000
@@ -283,7 +283,15 @@ export function tasksText(): string {
 Only make a task when there is real work to do on it. Skip what only I can do (a decision, a call, a meeting): that is a waiting loop with who "You" when it is a decision, otherwise nothing. When I also owe the person a reply ("on it", a question back, an answer), add that as a draft too. Do not add a task that is already open.`
 }
 
-const SOURCE = `Before you start, read the source. When there is a Slack link, open that message with the Slack connector tools and read the whole thread and the messages around it, in the channel and in any group DM it points to. Then open every example, template, format doc, spec or file that the ask, the thread or the task points to: a Slack file with slack_read_file; Google Drive with the Drive connector; SharePoint, OneDrive, Figma or any other web page in the in-app browser, where I am usually signed in. When the ask names a format, an example or a template, follow it exactly: the same sections, headings, fields, order, numbering and length. If you cannot open it, tell me which link failed before writing anything; do not guess a format.`
+/** How to read the source; with a server named, only that workspace's Slack tools. */
+function sourceText(server = cfg.slackServer): string {
+  const p = server ? slackTool(server, 'slack_') : 'slack_'
+  const tools = server
+    ? `the Slack tools whose names start with ${p} (this project's workspace; use no other Slack connector)`
+    : 'the Slack connector tools'
+
+  return `Before you start, read the source. When there is a Slack link, open that message with ${tools} and read the whole thread and the messages around it, in the channel and in any group DM it points to. Then open every example, template, format doc, spec or file that the ask, the thread or the task points to: a Slack file with ${p}read_file; Google Drive with the Drive connector; SharePoint, OneDrive, Figma or any other web page in the in-app browser, where I am usually signed in. When the ask names a format, an example or a template, follow it exactly: the same sections, headings, fields, order, numbering and length. If you cannot open it, tell me which link failed before writing anything; do not guess a format.`
+}
 
 const MODE_TEXT: Record<BoardRun['mode'], string> = {
   read: 'Look into it and tell me what you found, with the evidence. Change nothing.',
@@ -299,13 +307,13 @@ function makeText(loop: BoardLoop): string {
   return `Make the deliverable as a real document of mine, not only as text here. Use the same kind of file as the example: a Word example gets a .docx (with python-docx, or the docx skill when one is listed), a Google Doc example gets a new Google Doc in my own Drive that is not shared with anyone, a spreadsheet gets an .xlsx; with no example, write a .docx. Copy the example's layout and styles where you can. Save files in ${folder}. Never edit the team's shared document: I paste or upload it myself. Give me the file path or the doc link first, then a short summary and any open questions. Then work out who the document is for from the thread (the person who asked, or whoever the latest messages say to send it to) and save the message that goes with it as a draft for them in my style, with "attachment" set to the absolute file path or the doc link, and link set to the Slack message it answers.`
 }
 
-export function taskPrompt(loop: BoardLoop): string {
+export function taskPrompt(loop: BoardLoop, server = cfg.slackServer): string {
   const run = loop.run
   const asked = `${loop.who || 'Someone'} asked: ${loop.text || loop.title}${loop.link ? ` (${loop.link})` : ''}`
   const how = run?.mode === 'make' ? makeText(loop) : MODE_TEXT[run?.mode ?? 'read']
   const where = run?.repo ? ` Work in the ${run.repo} checkout (${cfg.checkouts[run.repo] ?? 'see the Workboard settings'}).` : ''
 
-  return `[Workboard task: ${run?.label ?? loop.title}] ${run?.prompt ?? loop.text}${where}\n\nWhere this came from: ${asked}\n\n${SOURCE}\n\n${how}\n\nThis is the open task ${loop.id} in the Workboard. When it is done and I agree, close it with the loops tool. If I should tell ${loop.who || 'them'} or anyone else something, save it as a draft for them with the loops tool, in my style; when it goes with a file or document, set its "attachment" to the absolute path or link so I can send them together.`
+  return `[Workboard task: ${run?.label ?? loop.title}] ${run?.prompt ?? loop.text}${where}\n\nWhere this came from: ${asked}\n\n${sourceText(server)}\n\n${how}\n\nThis is the open task ${loop.id} in the Workboard. When it is done and I agree, close it with the loops tool. If I should tell ${loop.who || 'them'} or anyone else something, save it as a draft for them with the loops tool, in my style; when it goes with a file or document, set its "attachment" to the absolute path or link so I can send them together.`
 }
 
 export const UPDATE_RULES = `Keep my open loops up to date with what you read; they are listed below with their ids. For each one that what you read touches:
@@ -339,7 +347,11 @@ export function nudgePrompt(loop: BoardLoop, examples = ''): string {
   return `[Workboard: Draft nudge] I am still waiting on ${loop.who || 'someone'} for this: "${loop.title}". ${loop.text} Draft a short message I can send to ask where it stands, in my usual style for that person. Do not send or post anything. Save the message as one draft.\n\n${styleText()}${shown}\n\n${examples ? BLOCK : blockText()}`
 }
 
-export function slackDraftPrompt(loop: BoardLoop): string {
+export function slackDraftPrompt(loop: BoardLoop, server = cfg.slackServer): string {
+  const p = server ? slackTool(server, 'slack_') : 'slack_'
+  const how = server
+    ? `with ${p}send_message_draft (load it through ToolSearch, "select:${p}send_message_draft,${p}search_users,${p}read_thread"). Use only tools whose names start with ${p}: that is this project's Slack workspace. If they are not there, create nothing and say why`
+    : 'with slack_send_message_draft from the Slack connector tools (find them through ToolSearch, "slack")'
   const where = SLACK_URL.test(loop.link)
     ? `in the conversation of the Slack message at ${loop.link}: as a thread reply (thread_ts) when that message is in a thread or is a channel message, otherwise in the same DM or group DM`
     : `in my direct message with ${loop.who}`
@@ -352,9 +364,9 @@ export function slackDraftPrompt(loop: BoardLoop): string {
     ? ''
     : /^https?:\/\//.test(file)
       ? ` Add this link on its own line at the end of the message: ${file}`
-      : ` The message goes with the file ${file} (expand ~ to my home folder). Slack drafts cannot hold a file, so first upload it privately: slack_get_file_upload_url with its exact size in bytes, POST the bytes to the returned URL with curl (keep the URL in a shell variable, byte for byte), then slack_complete_file_upload with only the file_id and a title, and NO channel_id, so the file is shared nowhere. Then add the file link it returns on its own line at the end of the message. If the file is missing or the upload fails, create nothing and say why.`
+      : ` The message goes with the file ${file} (expand ~ to my home folder). Slack drafts cannot hold a file, so first upload it privately: ${p}get_file_upload_url with its exact size in bytes, POST the bytes to the returned URL with curl (keep the URL in a shell variable, byte for byte), then ${p}complete_file_upload with only the file_id and a title, and NO channel_id, so the file is shared nowhere. Then add the file link it returns on its own line at the end of the message. If the file is missing or the upload fails, create nothing and say why.`
 
-  return `[Workboard: Slack draft] I confirmed this in the Workboard: put the message below into my Slack drafts ${where}, with slack_send_message_draft from the Slack connector tools (find them through ToolSearch, "slack"). Do not send it: I send it myself from Slack. Use the text exactly as written, once.${attach} ${unsure} create nothing and say why. If Slack answers attached_draft_exists, say that a draft is already waiting in that conversation and create nothing. Keep the loop open: change no loops, so leave the list empty. Before the block, say where the draft is, with the channel link Slack returns.\n\n${BLOCK}\n\nMessage:\n${loop.text}`
+  return `[Workboard: Slack draft] I confirmed this in the Workboard: put the message below into my Slack drafts ${where}, ${how}. Do not send it: I send it myself from Slack. Use the text exactly as written, once.${attach} ${unsure} create nothing and say why. If Slack answers attached_draft_exists, say that a draft is already waiting in that conversation and create nothing. Keep the loop open: change no loops, so leave the list empty. Before the block, say where the draft is, with the channel link Slack returns.\n\n${BLOCK}\n\nMessage:\n${loop.text}`
 }
 
 export type SyncInput = {
@@ -382,8 +394,9 @@ export function syncPrompt(open: BoardLoop[], sinceAt: number, input: SyncInput 
   const drafts = open.filter(loop => loop.kind === 'draft')
   const waiting = open.filter(loop => loop.kind === 'waiting')
   const tasks = open.filter(loop => loop.kind === 'task')
-  const search = input.search || 'slack_search_public_and_private'
-  const thread = input.thread || 'slack_read_thread'
+  const named = (tool: string) => (cfg.slackServer ? slackTool(cfg.slackServer, tool) : tool)
+  const search = input.search || named('slack_search_public_and_private')
+  const thread = input.thread || named('slack_read_thread')
   const hits = input.hits
   const viewer = input.viewer ?? ''
   const prs = (input.prs ?? []).filter(pr => viewer !== '' && (pr.author === viewer || pr.requested.includes(viewer) || pr.reviews.some(one => one.login === viewer)))
