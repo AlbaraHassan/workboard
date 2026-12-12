@@ -380,6 +380,7 @@ test('prompts name one server\'s Slack tools when slackServer is set, and read a
   expect(withFile).toMatch(/mcp__kite__slack_complete_file_upload/)
   expect(approvePrompt(item)).toMatch(/names start with mcp__kite__slack_/)
   expect(postPrompt(item, 'review', '> d', 'COMMENT')).toMatch(/names start with mcp__kite__slack_/)
+  expect(approvePrompt(item)).toMatch(/save nothing\. If those tools are not there, save nothing and say so\. Never send/)
   expect(taskPrompt(task)).toMatch(/mcp__kite__slack_read_file/)
   expect(taskPrompt(task)).toMatch(/use no other Slack connector/)
   expect(syncPrompt([], 0)).toMatch(/mcp__kite__slack_search_public_and_private/)

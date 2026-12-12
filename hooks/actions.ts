@@ -258,10 +258,11 @@ function postRules(event: ReviewEvent): string {
 function tellAuthor(item: Item, what: string, server = cfg.slackServer): string {
   const p = server ? slackTool(server, 'slack_') : ''
   const read = p
-    ? `Read Slack only, with the tools whose names start with ${p} and no other Slack tools (load them through ToolSearch, "select:${p}search_users,${p}search_public_and_private,${p}read_thread"); if they are not there, save nothing and say so`
+    ? `Read Slack only, with the tools whose names start with ${p} and no other Slack tools (load them through ToolSearch, "select:${p}search_users,${p}search_public_and_private,${p}read_thread")`
     : 'Read Slack only (Slack connector tools through ToolSearch, "slack")'
+  const missing = p ? ' If those tools are not there, save nothing and say so.' : ''
 
-  return `Then, only if it went through, write one Slack draft for me to send ${item.pr.author} so they know: ${what}. ${read}: find ${item.pr.author}'s Slack name from their GitHub login or email, and the Slack message where they asked me to review or re-review #${item.pr.number}, if there is one. Save the draft with who as their Slack name, a short title, the text in my style below (short, e.g. "approved ${item.pr.number}" or "left another review on ${item.pr.number}, mainly ..."), and link as that Slack message's permalink, or empty to DM them. If I already told them on Slack after it went through, save nothing. Never send anything on Slack.\n\n${styleText()}\n\n${BLOCK}`
+  return `Then, only if it went through, write one Slack draft for me to send ${item.pr.author} so they know: ${what}. ${read}: find ${item.pr.author}'s Slack name from their GitHub login or email, and the Slack message where they asked me to review or re-review #${item.pr.number}, if there is one. Save the draft with who as their Slack name, a short title, the text in my style below (short, e.g. "approved ${item.pr.number}" or "left another review on ${item.pr.number}, mainly ..."), and link as that Slack message's permalink, or empty to DM them. If I already told them on Slack after it went through, save nothing.${missing} Never send anything on Slack.\n\n${styleText()}\n\n${BLOCK}`
 }
 
 export function approvePrompt(item: Item): string {
