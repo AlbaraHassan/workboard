@@ -62,6 +62,35 @@ It looks for new messages every minute. When there is something to file, or once
 
 **Nothing shows up?** Check that the ID starts with `U` and is yours. **A draft is refused?** Slack allows one draft in a conversation: send or delete the one that is there.
 
+Work in more than one Slack workspace? See [the next section](#more-than-one-slack-workspace).
+
+## More than one Slack workspace
+
+Each project reads one Slack workspace. With one Slack connector there is nothing to set. With several, each project must name its own: until it does, Workboard reads and drafts nothing in Slack and says why. It never picks one for you.
+
+1. Add one connector per workspace, once each, with a name you choose (letters, digits and hyphens), for example `acme-slack` and `kite-slack`:
+
+   ```bash
+   claude mcp add --scope user --transport http --client-id 1601185624273.8899143856786 --callback-port 3118 acme-slack https://mcp.slack.com/mcp
+   ```
+
+2. Run `/mcp` and sign in to each one, choosing the matching workspace. A workspace admin may have to approve it.
+3. In each workspace, copy your member ID as above. **It is different in every workspace.**
+4. Put both in **each project's own settings file**, `.claude/workboard.json` or `~/.claude/workboard/<repo>.json`. Not in `defaults.json`: that would send every project to the same workspace.
+
+   ```json
+   {
+     "slackServer": "acme-slack",
+     "slackUserId": "U0EXAMPLE01"
+   }
+   ```
+
+5. Start a new session and type `/workboard`. Its answer names the Slack connector the project reads.
+
+- The name must match exactly, including case.
+- A name that is not loaded stops Slack with a message that lists the names that are. Copy the right one from there. Nothing is read from another workspace.
+- Keep each project on one workspace. The people and conversations it has saved belong to that workspace.
+
 ## Wispr Flow, and other meeting notes
 
 Press **Pull from my meetings** on the Now tab. It reads your notes from the last two working days and turns your action items, and what people owe you, into loops. It changes nothing in the notes, and runs only when you press it.

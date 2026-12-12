@@ -68,6 +68,48 @@ export function parseHits(raw: string, kind: HitKind): SlackPage {
   return { hits, cursor: /cursor `([^`]+)`/.exec(paging)?.[1] ?? '' }
 }
 
+export type SlackPick = { server: string; problem: string }
+
+export const NO_SLACK = 'No Slack connector in this session.'
+
+const SEARCH_TAIL = '__slack_search_public_and_private'
+
+/** The servers that have the Slack search tool, as their names read in tool names. */
+export function slackServersOf(toolNames: string[]): string[] {
+  const found: string[] = []
+  for (const name of toolNames) {
+    if (!name.startsWith('mcp__') || !name.endsWith(SEARCH_TAIL)) continue
+    const server = name.slice('mcp__'.length, name.length - SEARCH_TAIL.length)
+    if (server && !found.includes(server)) found.push(server)
+  }
+
+  return found
+}
+
+/** The one server to read: the named one when loaded, the only one when none is named; otherwise none and why. */
+export function pickSlackServer(found: string[], wanted: string): SlackPick {
+  const name = wanted.trim()
+  if (name && found.includes(name)) return { server: name, problem: '' }
+  if (name) {
+    return {
+      server: '',
+      problem: `slackServer is "${name}", but no Slack connector with that name is loaded in this session (loaded: ${found.join(', ') || 'none'}). Fix the name in this project's settings or connect it with /mcp. Nothing is read from another workspace.`,
+    }
+  }
+  if (found.length === 0) return { server: '', problem: NO_SLACK }
+  if (found.length === 1) return { server: found[0] ?? '', problem: '' }
+
+  return {
+    server: '',
+    problem: `Several Slack connectors are loaded (${found.join(', ')}). Set slackServer in this project's settings to the one this project reads.`,
+  }
+}
+
+/** A Slack tool's full name on one server. */
+export function slackTool(server: string, tool: string): string {
+  return `mcp__${server}__${tool}`
+}
+
 export function hitKey(hit: Pick<SlackHit, 'channel' | 'ts'>): string {
   return `${hit.channel}:${hit.ts}`
 }

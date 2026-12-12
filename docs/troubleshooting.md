@@ -12,4 +12,8 @@
 
 **My settings changed nothing.** They load with the next session. Check that the file is valid JSON.
 
+**Slack says "Several Slack connectors are loaded".** Set `slackServer` in this project's own settings file to one of the names in the message. See [More than one Slack workspace](integrations.md#more-than-one-slack-workspace).
+
+**Slack says "slackServer is …, but no Slack connector with that name is loaded".** The name is misspelled, or that connector is not signed in. Copy the name from the message, or sign in with `/mcp`, then start a new session. Nothing is read from another workspace in the meantime.
+
 **The guard asks too often.** Say it in your message ("commit and push"), or switch the rule off at the bottom of the pane.

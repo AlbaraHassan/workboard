@@ -22,6 +22,7 @@ export type WorkboardConfig = {
   syncEffort: string
   meetings: Meetings
   slackUserId: string
+  slackServer: string
   style: string
   context: string
   watchBases: string[]
@@ -50,6 +51,7 @@ export const DEFAULT_CONFIG: WorkboardConfig = {
   syncEffort: 'low',
   meetings: { about: '', signs: [], people: [], notThese: [] },
   slackUserId: '',
+  slackServer: '',
   style: '',
   context: '',
   watchBases: [],
@@ -115,6 +117,7 @@ export function toConfig(raw: unknown, source = ''): WorkboardConfig {
       notThese: strings(meetings.notThese),
     },
     slackUserId: str(body.slackUserId, ''),
+    slackServer: str(body.slackServer, '').trim(),
     style: Array.isArray(body.style) ? strings(body.style).join('\n') : str(body.style, ''),
     context: Array.isArray(body.context) ? strings(body.context).join('\n') : str(body.context, ''),
     watchBases: strings(body.watchBases).filter(one => /^[\w./-]+$/.test(one)),

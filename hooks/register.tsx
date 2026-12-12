@@ -130,11 +130,14 @@ import {
   oneUser,
   parseHits,
   parseUsers,
+  pickSlackServer,
   resultText,
+  slackServersOf,
+  slackTool,
   targetOf,
   textOf,
 } from './slack'
-import type { HitKind, Outgoing, Place, SlackHit, SlackPage, Target } from './slack'
+import type { HitKind, Outgoing, Place, SlackHit, SlackPage, SlackPick, Target } from './slack'
 import type { Need } from './smart'
 import { card, clip, label, quiet, row, tabBar } from './ui'
 import type { Paint } from './ui'
@@ -260,7 +263,7 @@ const REFRESH_MS = 5 * 60_000
 const SYNC_MS = 60 * 60_000
 const SLACK_CHECK_MS = 60_000
 const DAY_MS = 24 * 60 * 60_000
-let slackServer = ''
+let slackToasted = ''
 const seenSlack = new Set<string>()
 let lastSyncAt = 0
 let lastSyncDone = 0
@@ -742,6 +745,7 @@ let toMeSince = 0
 let toMeLastAt = 0
 let pendingSyncDone = 0
 let syncAgent = ''
+let syncAgentKey = ''
 const places: Record<string, Place> = {}
 const BOT_LINE = /\b(GitHub|Sentry|Jira|Trello|Google Calendar|Slackbot|Workflow Builder)\b\s*:/
 
@@ -781,27 +785,35 @@ async function notePlaces($: EngineInterface, hits: SlackHit[]): Promise<void> {
   await setKept($, 'slack-places', Object.fromEntries(kept)).catch(() => undefined)
 }
 
-async function serverOf($: EngineInterface): Promise<string> {
-  if (slackServer) return slackServer
-  const tools = await $.tool.list()
-  for (const one of tools) {
-    const found = /^mcp__(.+)__slack_search_public_and_private$/.exec(one.name)
-    if (found?.[1]) slackServer = found[1]
-  }
+/** The Slack server this project reads, picked again on every call; never a guess between several. */
+async function serverOf($: EngineInterface): Promise<SlackPick> {
+  const tools = await $.tool.list().catch(() => [])
 
-  return slackServer
+  return pickSlackServer(slackServersOf(tools.map(one => one.name)), cfg.slackServer)
+}
+
+/** Says a Slack problem once; a new one, or the same after it was fixed, is said again. */
+function tellSlack($: EngineInterface, problem: string): void {
+  if (!problem) {
+    slackToasted = ''
+
+    return
+  }
+  if (problem === slackToasted) return
+  slackToasted = problem
+  void $.ui.toast(`Workboard: ${problem}`)
 }
 
 const SYNC_AGENT_PROMPT = (search: string, thread: string) =>
   `You keep a person's open work loops in line with what was said on their Slack. You only read Slack with ${search} and ${thread}: never send, post, react, draft, schedule or edit anything. If those tools are not loaded yet, load both with one ToolSearch call: "select:${search},${thread}". The request holds the messages already found, the open loops and the answer format: follow it, keep your reads to a few calls, and end with the block it asks for.`
 
-async function syncAgentOf($: EngineInterface): Promise<string> {
-  if (syncAgent) return syncAgent
-  const server = await serverOf($)
+async function syncAgentOf($: EngineInterface, server: string): Promise<string> {
   if (!server) return ''
-  const search = `mcp__${server}__${SEARCH}`
-  const thread = `mcp__${server}__${THREAD}`
   const isVoiced = has('voice')
+  const key = [server, cfg.syncModel, cfg.syncEffort, isVoiced].join('|')
+  if (syncAgent && key === syncAgentKey) return syncAgent
+  const search = slackTool(server, SEARCH)
+  const thread = slackTool(server, THREAD)
   const made = await $.agent.register({
     name: 'slack-sync',
     description: 'Reads Slack and returns updates for the Workboard open loops. Started by the Workboard pane only.',
@@ -815,6 +827,7 @@ async function syncAgentOf($: EngineInterface): Promise<string> {
     maxTurns: isVoiced ? 10 : 6,
   })
   syncAgent = made.agent
+  syncAgentKey = key
 
   return syncAgent
 }
@@ -876,8 +889,12 @@ function precheckQueries(fromMs: number, hasDrafts: boolean): SlackQuery[] {
 }
 
 /** The first page of each pre-check query; the sync reads on from these. */
-async function slackNews($: EngineInterface, fromMs: number, hasDrafts: boolean): Promise<SlackFetch[] | undefined> {
-  const server = await serverOf($)
+async function slackNews(
+  $: EngineInterface,
+  server: string,
+  fromMs: number,
+  hasDrafts: boolean,
+): Promise<SlackFetch[] | undefined> {
   if (!server) return undefined
   const fetched: SlackFetch[] = []
   for (const query of precheckQueries(fromMs, hasDrafts)) {
@@ -895,14 +912,14 @@ function fromOf(now: number): number {
 /** Every message the sync reads: the pre-check's pages read on, plus my own back to the oldest open loop. */
 async function syncHits(
   $: EngineInterface,
+  server: string,
   open: BoardLoop[],
   now: number,
   precheck?: SlackFetch[],
 ): Promise<SlackHit[] | undefined> {
-  const server = await serverOf($)
   if (!server) return undefined
   const fromMs = fromOf(now)
-  const fetched = precheck ?? (await slackNews($, fromMs, false))
+  const fetched = precheck ?? (await slackNews($, server, fromMs, false))
   if (!fetched) return undefined
   const oldest = Math.min(...open.map(loop => loop.createdAt))
   const mineFrom = Math.max(Math.min(fromMs, oldest - MINE_BACK_MS), now - MINE_BACK_MOST_MS)
@@ -934,18 +951,25 @@ async function syncNow(
   isQuiet: boolean,
   why = '',
   precheck?: SlackFetch[],
+  named = '',
 ): Promise<void> {
+  const task = why ? `Sync loops with Slack (${why})` : 'Sync loops with Slack'
+  const picked: SlackPick = named ? { server: named, problem: '' } : await serverOf($)
+  if (!picked.server) {
+    if (!isQuiet) await setJob($, 'replies', { label: 'Sync with Slack', task, agentId: '', status: 'failed', text: picked.problem, drafts: [] })
+
+    return
+  }
+  const server = picked.server
   const now = await $.clock.now()
   const open = all.filter(one => one.closedAt === 0 && !/^you$/i.test(one.who))
   const since = lastSyncDone
   lastSyncAt = now
   pendingSyncDone = now - SYNC_OVERLAP_MS
   await saveSync($)
-  const task = why ? `Sync loops with Slack (${why})` : 'Sync loops with Slack'
   await setJob($, 'replies', { label: 'Sync with Slack', task, agentId: '', status: 'running', text: '' })
-  const hits = await syncHits($, open, now, precheck).catch(() => undefined)
-  const agent = await syncAgentOf($).catch(() => '')
-  const server = await serverOf($).catch(() => '')
+  const hits = await syncHits($, server, open, now, precheck).catch(() => undefined)
+  const agent = await syncAgentOf($, server).catch(() => '')
   const stored = await read($, data)
   await startJob($, {
     key: 'replies',
@@ -956,7 +980,8 @@ async function syncNow(
         hits,
         prs: stored.prs,
         viewer: stored.viewer,
-        ...(server ? { search: `mcp__${server}__${SEARCH}`, thread: `mcp__${server}__${THREAD}` } : {}),
+        search: slackTool(server, SEARCH),
+        thread: slackTool(server, THREAD),
       }),
     ),
     isQuiet,
@@ -979,11 +1004,15 @@ async function slackTick($: EngineInterface): Promise<void> {
 
 async function autoSync($: EngineInterface): Promise<void> {
   if ((await read($, jobs)).replies?.status === 'running') return
+  const picked = await serverOf($)
+  tellSlack($, picked.problem)
+  if (!picked.server) return
   const now = await $.clock.now()
   const all = await read($, loops)
   const open = all.filter(one => one.closedAt === 0 && !/^you$/i.test(one.who))
   const fetched = await slackNews(
     $,
+    picked.server,
     fromOf(now),
     open.some(one => one.kind === 'draft'),
   ).catch(() => undefined)
@@ -1014,16 +1043,16 @@ async function autoSync($: EngineInterface): Promise<void> {
   toMeSince = 0
   toMeLastAt = 0
   for (const hit of [...mine, ...group]) seenSlack.add(hitKey(hit))
-  await syncNow($, all, true, why, fetched)
+  await syncNow($, all, true, why, fetched, picked.server)
 }
 
-/** Puts a confirmed draft into Slack with direct connector calls; 'agent' when an agent must do it. */
+/** Puts a confirmed draft into Slack with direct connector calls; 'agent' when the conversation or the upload is unsure; failed, with why, when this project has no one Slack server. */
 async function sendDraft(
   $: EngineInterface,
   loop: BoardLoop,
 ): Promise<{ status: 'done' | 'failed'; text: string } | 'agent'> {
-  const server = await serverOf($)
-  if (!server) return 'agent'
+  const { server, problem } = await serverOf($)
+  if (!server) return { status: 'failed', text: problem }
   let target: Target | undefined
   if (SLACK_URL.test(loop.link)) {
     target = targetOf(loop.link, places)
@@ -1123,7 +1152,20 @@ async function draftJob($: EngineInterface, loop: BoardLoop): Promise<void> {
   const outgoing = { ...loop, text: checked.text }
   const sent = await sendDraft($, outgoing).catch(() => 'agent' as const)
   if (sent === 'agent') {
-    await startJob($, { key, label: job.label, task: job.task, prompt: asErrand(slackDraftPrompt(outgoing)), allows: ['message'] })
+    const picked = await serverOf($)
+    if (!picked.server) {
+      await setJob($, key, { ...job, status: 'failed', text: picked.problem, drafts: [] })
+      void $.ui.toast(`${job.task} failed`)
+
+      return
+    }
+    await startJob($, {
+      key,
+      label: job.label,
+      task: job.task,
+      prompt: asErrand(slackDraftPrompt(outgoing, picked.server)),
+      allows: ['message'],
+    })
 
     return
   }
@@ -1353,8 +1395,8 @@ async function voiceFetch($: EngineInterface, mode: 'backfill' | 'new'): Promise
   if (!has('voice')) return
   await voiceTask($, mode === 'backfill' ? 'Backfill' : 'Ingest new', async () => {
     const now = await $.clock.now()
-    const server = await serverOf($)
-    if (!server) throw new Error('No Slack connector in this session.')
+    const { server, problem } = await serverOf($)
+    if (!server) throw new Error(problem)
     const ran = await runVoice($, ['stats', '--top', '1'])
     if (!ran.ok) throw new Error(ran.error)
     const stats = statsOf(ran.value)
@@ -2567,7 +2609,7 @@ export const register: Register = on => {
     void dropLostJobs($).catch(() => undefined)
     lastSyncAt = await $.clock.now()
     await loadSync($)
-    if (has('slack')) void syncAgentOf($).catch(() => undefined)
+    if (has('slack')) void serverOf($).then(picked => syncAgentOf($, picked.server)).catch(() => undefined)
     $.clock.every(REFRESH_MS, () => void refresh($))
     $.clock.every(SLACK_CHECK_MS, () => void slackTick($).catch(() => undefined))
 
@@ -2782,9 +2824,16 @@ export const register: Register = on => {
     await $.ui.open({ id: PANE, title: TITLE })
     void refresh($, true)
     const enabled = FEATURES.filter(one => has(one))
+    let slackLine = ''
+    if (has('slack')) {
+      const picked = await serverOf($)
+      tellSlack($, picked.problem)
+      if (picked.server) void syncAgentOf($, picked.server).catch(() => undefined)
+      slackLine = ` Slack: ${picked.server || picked.problem}`
+    }
 
     return {
-      text: `Workboard opened and refreshing. Settings: ${cfg.source || 'defaults (no settings file)'}. On: ${enabled.join(', ') || 'nothing'}.`,
+      text: `Workboard opened and refreshing. Settings: ${cfg.source || 'defaults (no settings file)'}. On: ${enabled.join(', ') || 'nothing'}.${slackLine}`,
     }
   })
 

@@ -2,11 +2,11 @@ import { expect, test } from 'claude-code/testing'
 import { actionsFor, approvePrompt, postPrompt } from '../hooks/actions'
 import { classify, parseGh, queryFor, searchesFor } from '../hooks/map'
 
-import { setConfig, toConfig } from '../hooks/config'
+import { has, mergeRaw, setConfig, toConfig } from '../hooks/config'
 import { guessMatches, matchesOf, toMatches } from '../hooks/trello'
 import { addLoop, toInput } from '../hooks/loops'
-import { isOnePerson, oneUser, parseHits, parseUsers, targetOf } from '../hooks/slack'
-import { applyAnswer, draftsOf, meetingsPrompt, nudgePrompt, quotesOf, slackDraftPrompt, sweep, SYNC_NEW_MOST, syncPrompt } from '../hooks/smart'
+import { isOnePerson, oneUser, parseHits, parseUsers, pickSlackServer, slackServersOf, targetOf } from '../hooks/slack'
+import { applyAnswer, draftsOf, meetingsPrompt, nudgePrompt, quotesOf, slackDraftPrompt, sweep, SYNC_NEW_MOST, syncPrompt, taskPrompt } from '../hooks/smart'
 
 test('a result gives each saved draft and each quoted message on its own', async () => {
   const block = '```workboard\n{"loops": [{"action": "add", "kind": "draft", "who": "Noah", "title": "t", "text": "hey noah, still on?"}, {"action": "add", "kind": "waiting", "who": "Tomas", "title": "w", "text": "owed"}]}\n```'
@@ -294,4 +294,96 @@ test('a sync with pre-searched messages works from them and names the exact Slac
   expect(prompt).not.toMatch(/ToolSearch/)
   expect(syncPrompt([loop], 0, { hits: [] })).toMatch(/Slack messages: none in that window\./)
   expect(syncPrompt([loop], 0)).toMatch(/Search Slack with slack_search_public_and_private/)
+})
+
+test('the Slack servers are the ones with the search tool, whatever their name', () => {
+  expect(
+    slackServersOf([
+      'mcp__acme__slack_search_public_and_private',
+      'mcp__acme__slack_read_thread',
+      'mcp__acme__eu__slack_search_public_and_private',
+      'mcp__workboard__loops',
+      'Bash',
+      'mcp____slack_search_public_and_private',
+      'slack_search_public_and_private',
+      'mcp__kite__slack_search_public',
+      'mcp__acme__slack_search_public_and_private',
+    ]),
+  ).toEqual(['acme', 'acme__eu'])
+  expect(slackServersOf([])).toEqual([])
+})
+
+test('a project reads the Slack server it names, the only one loaded, or none: never another', () => {
+  expect(pickSlackServer(['acme', 'kite'], 'kite')).toEqual({ server: 'kite', problem: '' })
+  expect(pickSlackServer(['acme', 'kite'], ' kite ')).toEqual({ server: 'kite', problem: '' })
+  expect(pickSlackServer(['acme', 'kite'], 'kit')).toEqual({
+    server: '',
+    problem:
+      'slackServer is "kit", but no Slack connector with that name is loaded in this session (loaded: acme, kite). Fix the name in this project\'s settings or connect it with /mcp. Nothing is read from another workspace.',
+  })
+  expect(pickSlackServer([], 'kite').problem).toMatch(/\(loaded: none\)/)
+  expect(pickSlackServer(['Acme'], 'acme').server).toBe('')
+  expect(pickSlackServer(['acme'], 'kite').server).toBe('')
+  expect(pickSlackServer(['acme'], '')).toEqual({ server: 'acme', problem: '' })
+  expect(pickSlackServer(['acme'], '  ')).toEqual({ server: 'acme', problem: '' })
+  expect(pickSlackServer([], '')).toEqual({ server: '', problem: 'No Slack connector in this session.' })
+  expect(pickSlackServer(['acme', 'kite'], '')).toEqual({
+    server: '',
+    problem: 'Several Slack connectors are loaded (acme, kite). Set slackServer in this project\'s settings to the one this project reads.',
+  })
+  expect(pickSlackServer(['acme__eu', 'kite'], 'acme__eu')).toEqual({ server: 'acme__eu', problem: '' })
+})
+
+test('slackServer is read from the settings, trimmed, and is empty by default', () => {
+  expect(toConfig({}).slackServer).toBe('')
+  expect(toConfig({ slackServer: ' kite ' }).slackServer).toBe('kite')
+  expect(toConfig({ slackServer: 7 }).slackServer).toBe('')
+  expect(toConfig(mergeRaw({ slackServer: 'acme' }, { slackServer: 'kite' })).slackServer).toBe('kite')
+  expect(has('slack', toConfig({ slackUserId: 'U0EXAMPLE01' }))).toBe(true)
+})
+
+test('prompts name one server\'s Slack tools when slackServer is set, and read as before when it is not', () => {
+  const draft = { id: 'draft-noah', kind: 'draft' as const, who: 'Noah', title: 'Ping', text: 'hey', link: '', note: '', createdAt: 0, closedAt: 0 }
+  const task = {
+    id: 'task-noah',
+    kind: 'task' as const,
+    who: 'Noah',
+    title: 'Look',
+    text: 'look at it',
+    link: 'https://acme.slack.com/archives/C1/p1',
+    note: '',
+    createdAt: 0,
+    closedAt: 0,
+  }
+  const pr = {
+    repo: 'acme/app', number: 4118, title: 't', url: 'https://github.com/acme/app/pull/4118', author: 'noah',
+    isDraft: false, base: 'main', head: 'h', mergeable: 'MERGEABLE', decision: '', ci: 'SUCCESS',
+    committedAt: '2026-11-17T14:00:00Z', updatedAt: '2026-11-17T14:40:00Z', requested: [], unresolved: 0, reviews: [],
+  }
+  const item = classify(pr as never, 'me', Date.parse('2026-11-17T15:00:00Z'), 'acme/app')
+
+  setConfig(toConfig({}))
+  expect(slackDraftPrompt(draft)).toMatch(/find them through ToolSearch, "slack"/)
+  expect(slackDraftPrompt(draft)).not.toMatch(/mcp__/)
+  expect(approvePrompt(item)).toMatch(/Slack connector tools through ToolSearch, "slack"/)
+  expect(taskPrompt(task)).toMatch(/with the Slack connector tools/)
+  expect(taskPrompt(task)).toMatch(/slack_read_file/)
+  expect(taskPrompt(task)).not.toMatch(/mcp__/)
+  expect(syncPrompt([], 0)).toMatch(/Search Slack with slack_search_public_and_private/)
+
+  setConfig(toConfig({ slackServer: 'kite' }))
+  expect(slackDraftPrompt(draft)).toMatch(/mcp__kite__slack_send_message_draft/)
+  expect(slackDraftPrompt(draft)).toMatch(/Use only tools whose names start with mcp__kite__slack_/)
+  expect(slackDraftPrompt(draft)).not.toMatch(/ToolSearch, "slack"/)
+  const withFile = slackDraftPrompt({ ...draft, attachment: '~/Docs/a.docx' })
+  expect(withFile).toMatch(/mcp__kite__slack_get_file_upload_url/)
+  expect(withFile).toMatch(/mcp__kite__slack_complete_file_upload/)
+  expect(approvePrompt(item)).toMatch(/names start with mcp__kite__slack_/)
+  expect(postPrompt(item, 'review', '> d', 'COMMENT')).toMatch(/names start with mcp__kite__slack_/)
+  expect(taskPrompt(task)).toMatch(/mcp__kite__slack_read_file/)
+  expect(taskPrompt(task)).toMatch(/use no other Slack connector/)
+  expect(syncPrompt([], 0)).toMatch(/mcp__kite__slack_search_public_and_private/)
+  expect(syncPrompt([], 0, { search: 'mcp__acme__slack_search_public_and_private' })).toMatch(/Search Slack with mcp__acme__slack_search_public_and_private/)
+  expect(slackDraftPrompt(draft, 'acme')).toMatch(/mcp__acme__slack_send_message_draft/)
+  setConfig(toConfig({}))
 })
